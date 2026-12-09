@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_main">#12141A</color>
+    <color name="bg_panel">#161922</color>
+    <color name="bg_card">#1B1F29</color>
+    <color name="bg_elevated">#242A38</color>
+    <color name="border_subtle">#2E3546</color>
+
+    <color name="text_primary">#F4F6FA</color>
+    <color name="text_secondary">#B0B8C9</color>
+    <color name="text_muted">#7A8399</color>
+
+    <!-- WCAG AA verified: #FFFFFF on #C62828 = 5.62:1 -->
+    <color name="accent_red_btn">#C62828</color>
+    <color name="accent_red">#E53935</color>
+    <color name="accent_amber">#FFB300</color>
+    <color name="accent_green">#2ECC71</color>
+    <color name="white">#FFFFFF</color>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pro Stüdyo</string>
+    <string name="studio_mode_badge">[STÜDYO MODU]</string>
+    <string name="now_playing">Şimdi Çalıyor</string>
+    <string name="no_track_title">Parça Seçilmedi</string>
+    <string name="no_track_artist">Kütüphaneden bir parça seç</string>
+    <string name="tab_library">Kütüphane</string>
+    <string name="tab_studio">StüdyoMod</string>
+    <string name="tab_eq">EQ</string>
+    <string name="tab_lyrics">Sözler</string>
+    <string name="karaoke_closed">Karaoke: Kapalı</string>
+    <string name="karaoke_open">Karaoke: Açık</string>
+    <string name="btn_open">Aç</string>
+    <string name="btn_close">Kapat</string>
+    <string name="btn_note">Not</string>
+    <string name="btn_ab_loop">A-B LOOP</string>
+    <string name="btn_vocal_cut">Vokal Bastır</string>
+    <string name="cloud_ai_title">Bulut AI (Gemini 3.5)</string>
+    <string name="local_ai_title">Yerel AI (Çevrimdışı)</string>
+    <string name="vocal_dsp_title">Vokal DSP (4 Araç)</string>
+    <string name="api_key_hint">Google AI Studio API Anahtarı (AQ. / AIza...)</string>
+    <string name="ai_prompt_hint">Söz, akor, nakarat veya stil isteğini yaz...</string>
+    <string name="btn_run_ai">Çalıştır</string>
+    <string name="btn_scan">Tara</string>
+</resources>

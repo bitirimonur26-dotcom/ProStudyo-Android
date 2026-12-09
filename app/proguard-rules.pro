@@ -1,0 +1,3 @@
+-keep class com.muphem.prostudyo.model.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
