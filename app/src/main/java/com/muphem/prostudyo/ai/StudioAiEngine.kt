@@ -1,4 +1,4 @@
-package com.muphem.prostudyo.ai
+﻿package com.muphem.prostudyo.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -58,7 +58,7 @@ object StudioAiEngine {
                         .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
 
-                    client.newCall(req).execute().use { resp ->
+                    var switchModel = false; client.newCall(req).execute().use { resp ->
                         val bodyStr = resp.body?.string().orEmpty()
                         if (resp.isSuccessful) {
                             val text = extractGeminiText(bodyStr)
@@ -68,11 +68,11 @@ object StudioAiEngine {
                         }
                         if (resp.code == 404 || resp.code == 400) {
                             lastError = IllegalStateException("Model $model uyumlu değil (${resp.code})")
-                            break // Bir sonraki yedek modele geç
+                            switchModel = true
                         }
                         lastError = IllegalStateException("HTTP ${resp.code}")
                     }
-                } catch (e: Exception) {
+                if (switchModel) break; } catch (e: Exception) {
                     lastError = e
                 }
                 delay(600L * attempt)
