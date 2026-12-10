@@ -9,6 +9,7 @@
     <string name="tab_studio">StüdyoMod</string>
     <string name="tab_eq">EQ</string>
     <string name="tab_lyrics">Sözler</string>
+    <string name="tab_notes">Notlar (0)</string>
     <string name="karaoke_closed">Karaoke: Kapalı</string>
     <string name="karaoke_open">Karaoke: Açık</string>
     <string name="btn_open">Aç</string>
@@ -23,4 +24,8 @@
     <string name="ai_prompt_hint">Söz, akor, nakarat veya stil isteğini yaz...</string>
     <string name="btn_run_ai">Çalıştır</string>
     <string name="btn_scan">Tara</string>
+    <string name="cd_play_pause">Oynat veya Duraklat</string>
+    <string name="cd_prev">Önceki Parça</string>
+    <string name="cd_next">Sonraki Parça</string>
+    <string name="cd_delete">Sil</string>
 </resources>

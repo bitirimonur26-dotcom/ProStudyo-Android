@@ -11,13 +11,12 @@ android {
         applicationId = "com.muphem.prostudyo"
         minSdk = 26
         targetSdk = 33
-        versionCode = 1
-        versionName = "1.0.0-smt113"
+        versionCode = 3
+        versionName = "2.5.0-pcm-smt113"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            // Samsung SM-T113 (Spreadtrum SC8830 32-bit ARMv7-A) + universal ARM compatibility
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }

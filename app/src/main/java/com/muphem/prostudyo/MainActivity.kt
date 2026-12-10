@@ -29,13 +29,17 @@ import com.muphem.prostudyo.ai.StudioAiEngine
 import com.muphem.prostudyo.audio.AudioEngine
 import com.muphem.prostudyo.audio.AudioPlaybackService
 import com.muphem.prostudyo.audio.KaraokeEngine
+import com.muphem.prostudyo.audio.WaveformExtractor
+import com.muphem.prostudyo.data.TrackStore
 import com.muphem.prostudyo.databinding.ActivityMainBinding
 import com.muphem.prostudyo.model.LyricLine
 import com.muphem.prostudyo.model.Track
+import com.muphem.prostudyo.model.TrackMetadata
 import com.muphem.prostudyo.model.TrackPin
 import com.muphem.prostudyo.model.VocalDspState
 import com.muphem.prostudyo.ui.LyricAdapter
 import com.muphem.prostudyo.ui.TrackAdapter
+import com.muphem.prostudyo.ui.VoiceNoteAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,19 +51,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var trackAdapter: TrackAdapter
     private lateinit var lyricAdapter: LyricAdapter
+    private lateinit var noteAdapter: VoiceNoteAdapter
 
     private val uiScope = CoroutineScope(Dispatchers.Main + Job())
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val prefs by lazy { getSharedPreferences("pro_studyo_prefs", Context.MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences("pro_studyo_v2_prefs", Context.MODE_PRIVATE) }
 
     private val allTracks = mutableListOf<Track>()
     private var currentTrackIndex = -1
     private var currentLyrics: List<LyricLine> = emptyList()
+    private var currentLyricsRaw: String = ""
     private val currentPins = mutableListOf<TrackPin>()
+    private var currentBpm = 92
+    private var currentKey = "Cm"
 
-    // Karaoke varsayılan olarak KAPALI başlar; Ses Dalgası 82dp geniş alan kaplar.
+    private val tapTimestamps = mutableListOf<Long>()
     private var isKaraokeExpanded = false
     private var dspState = VocalDspState()
+    private var activeTabIndex = 1
 
     private val progressRunnable = object : Runnable {
         override fun run() {
@@ -85,8 +94,10 @@ class MainActivity : AppCompatActivity() {
         setupVocalDspPanel()
         setupEqPanel()
         setupLyricsPanel()
+        setupNotesPanel()
 
         loadSavedSettings()
+        refreshVoiceNotes()
         requestNeededPermissionsAndScan()
         mainHandler.post(progressRunnable)
     }
@@ -104,32 +115,65 @@ class MainActivity : AppCompatActivity() {
         }
         binding.rvLyrics.layoutManager = LinearLayoutManager(this)
         binding.rvLyrics.adapter = lyricAdapter
+
+        noteAdapter = VoiceNoteAdapter(
+            onPlayToggle = { item ->
+                audioEngine.toggleVoiceNotePlayback(item.file) {
+                    mainHandler.post { refreshVoiceNotes() }
+                }
+                refreshVoiceNotes()
+            },
+            onDelete = { item ->
+                AlertDialog.Builder(this)
+                    .setTitle("Sesli Notu Sil")
+                    .setMessage("${item.displayName} silinsin mi?")
+                    .setPositiveButton("Sil") { _, _ ->
+                        if (audioEngine.playingNotePath == item.file.absolutePath) {
+                            audioEngine.stopVoiceNotePlayback()
+                        }
+                        item.file.delete()
+                        refreshVoiceNotes()
+                    }
+                    .setNegativeButton("Vazgeç", null)
+                    .show()
+            }
+        )
+        binding.rvNotes.layoutManager = LinearLayoutManager(this)
+        binding.rvNotes.adapter = noteAdapter
+    }
+
+    private fun selectTab(index: Int) {
+        activeTabIndex = index
+        val tabs = listOf(
+            Triple(binding.tabLibrary, binding.indLibrary, binding.panelLibrary),
+            Triple(binding.tabStudio, binding.indStudio, binding.panelStudio),
+            Triple(binding.tabEq, binding.indEq, binding.panelEq),
+            Triple(binding.tabLyrics, binding.indLyrics, binding.panelLyrics),
+            Triple(binding.tabNotes, binding.indNotes, binding.panelNotes)
+        )
+        for (i in tabs.indices) {
+            val (tv, ind, panel) = tabs[i]
+            val active = i == index
+            panel.visibility = if (active) View.VISIBLE else View.GONE
+            ind.visibility = if (active) View.VISIBLE else View.INVISIBLE
+            tv.setTextColor(
+                ContextCompat.getColor(this, if (active) R.color.text_primary else R.color.text_secondary)
+            )
+        }
     }
 
     private fun setupTabs() {
-        val tabs = listOf(
-            binding.tabLibrary to binding.panelLibrary,
-            binding.tabStudio to binding.panelStudio,
-            binding.tabEq to binding.panelEq,
-            binding.tabLyrics to binding.panelLyrics
-        )
-
-        fun selectTab(activeIndex: Int) {
-            tabs.forEachIndexed { idx, (tabView, panel) ->
-                val active = idx == activeIndex
-                panel.visibility = if (active) View.VISIBLE else View.GONE
-                tabView.setTextColor(
-                    ContextCompat.getColor(this, if (active) R.color.text_primary else R.color.text_secondary)
-                )
-            }
-        }
-
         binding.tabLibrary.setOnClickListener { selectTab(0) }
         binding.tabStudio.setOnClickListener { selectTab(1) }
         binding.tabEq.setOnClickListener { selectTab(2) }
         binding.tabLyrics.setOnClickListener { selectTab(3) }
+        binding.tabNotes.setOnClickListener {
+            refreshVoiceNotes()
+            selectTab(4)
+        }
         binding.pillEq.setOnClickListener { selectTab(2) }
-        selectTab(1) // Varsayılan: StüdyoMod
+        binding.tvPinBadge.setOnClickListener { selectTab(3) }
+        selectTab(1)
     }
 
     private fun setupPlayerControls() {
@@ -138,11 +182,43 @@ class MainActivity : AppCompatActivity() {
                 startTrackAt(0)
             } else {
                 val playing = audioEngine.togglePlayPause()
-                binding.btnPlayPause.text = if (playing) "⏸" else "▶"
+                binding.btnPlayPause.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
             }
         }
         binding.btnPrev.setOnClickListener { playPrevTrack() }
         binding.btnNext.setOnClickListener { playNextTrack() }
+
+        // Tap Tempo on BPM pill
+        binding.pillBpm.setOnClickListener {
+            val now = System.currentTimeMillis()
+            if (tapTimestamps.isNotEmpty() && now - tapTimestamps.last() > 2000L) {
+                tapTimestamps.clear()
+            }
+            tapTimestamps.add(now)
+            if (tapTimestamps.size > 6) tapTimestamps.removeAt(0)
+            val measured = KaraokeEngine.calculateTapTempo(tapTimestamps)
+            if (measured != null) {
+                currentBpm = measured
+                binding.pillBpm.text = "$currentBpm BPM"
+                persistCurrentTrackMetadata()
+            } else {
+                Toast.makeText(this, "Tap Tempo: Ritimle 2-3 kez dokun", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Musical Key picker on Key pill
+        binding.pillKey.setOnClickListener {
+            val keys = arrayOf("Am", "Bm", "Cm", "Dm", "Em", "Fm", "Gm", "C", "D", "E", "F", "G")
+            AlertDialog.Builder(this)
+                .setTitle("Parça Tonunu Seç")
+                .setItems(keys) { _, which ->
+                    currentKey = keys[which]
+                    binding.pillKey.text = "$currentKey Ton"
+                    audioEngine.setMusicalKey(currentKey)
+                    persistCurrentTrackMetadata()
+                }
+                .show()
+        }
 
         binding.btnAbLoop.setOnClickListener {
             binding.btnAbLoop.text = audioEngine.cycleAbLoop()
@@ -168,6 +244,7 @@ class MainActivity : AppCompatActivity() {
             val (recording, info) = audioEngine.toggleVoiceNoteRecording()
             binding.pillVoiceNote.text = if (recording) "■ Kayıt" else getString(R.string.btn_note)
             Toast.makeText(this, info, Toast.LENGTH_SHORT).show()
+            if (!recording) refreshVoiceNotes()
         }
 
         binding.btnScanLibrary.setOnClickListener { scanDeviceAudio() }
@@ -184,10 +261,6 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    /**
-     * Karaoke KAPALI (36dp) <-> AÇIK (84dp) ve Ses Dalgası GENİŞ (82dp) <-> DAR (34dp)
-     * 1024x600 SM-T113 yüksekliğinde sıfır taşma ile akıcı geçiş.
-     */
     private fun setupKaraokeDynamicToggle() {
         val toggleAction = View.OnClickListener {
             isKaraokeExpanded = !isKaraokeExpanded
@@ -195,6 +268,18 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnToggleKaraoke.setOnClickListener(toggleAction)
         binding.tvKaraokeStatus.setOnClickListener(toggleAction)
+
+        binding.btnPitch.setOnClickListener {
+            val st = audioEngine.cyclePitch()
+            binding.btnPitch.text = if (st > 0) "+$st st" else "$st st"
+            Toast.makeText(this, "Karaoke Ton: ${binding.btnPitch.text}", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnTempo.setOnClickListener {
+            val spd = audioEngine.cycleTempo()
+            binding.btnTempo.text = String.format("%.2gx", spd)
+            Toast.makeText(this, "Karaoke Hız: ${binding.btnTempo.text}", Toast.LENGTH_SHORT).show()
+        }
 
         binding.btnVocalSuppress.setOnClickListener {
             val next = !audioEngine.vocalSuppressEnabled
@@ -208,7 +293,6 @@ class MainActivity : AppCompatActivity() {
             binding.pillEq.text = "EQ: ${audioEngine.activeEqPreset}"
         }
 
-        // Başlangıç: Karaoke kapalı, Ses Dalgası geniş
         binding.waveformView.setExpandedMode(true)
     }
 
@@ -275,12 +359,12 @@ class MainActivity : AppCompatActivity() {
             val result = StudioAiEngine.runLocalAi(
                 mode,
                 track?.title ?: "Zifiri Karanlık",
-                track?.bpm ?: 92,
-                track?.musicalKey ?: "Cm"
+                currentBpm,
+                currentKey
             )
             binding.tvAiOutput.text = result
             if (mode == "SOZ_20" || mode == "SOZ_TAM") {
-                applyLyricsText(result)
+                applyLyricsText(result, persist = true)
             }
         }
 
@@ -334,7 +418,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnEqVocal to "Vokal",
             binding.btnEqKaraoke to "Karaoke"
         )
-        presets.forEach { (view, name) ->
+        for ((view, name) in presets) {
             view.setOnClickListener {
                 audioEngine.applyEqPreset(name)
                 binding.pillEq.text = "EQ: $name"
@@ -370,9 +454,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                        if (fromUser) {
-                            audioEngine.setEqBandLevel(i.toShort(), (minLvl + p).toShort())
-                        }
+                        if (fromUser) audioEngine.setEqBandLevel(i.toShort(), (minLvl + p).toShort())
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) = Unit
                     override fun onStopTrackingTouch(sb: SeekBar?) = Unit
@@ -388,11 +470,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnAddPin.setOnClickListener {
             val pos = audioEngine.currentPositionMs().toLong()
             currentPins.add(TrackPin(pos, "İğne ${currentPins.size + 1}"))
+            persistCurrentTrackMetadata()
             updatePinsUi()
         }
 
         binding.btnEditLyrics.setOnClickListener {
             val input = EditText(this).apply {
+                setText(currentLyricsRaw)
                 hint = "[00:05.00] Şarkı sözünü buraya yapıştır..."
                 minLines = 5
             }
@@ -400,17 +484,28 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("Karaoke Sözlerini Yapıştır")
                 .setView(input)
                 .setPositiveButton("Kaydet") { _, _ ->
-                    applyLyricsText(input.text.toString())
+                    applyLyricsText(input.text.toString(), persist = true)
                 }
                 .setNegativeButton("İptal", null)
                 .show()
         }
 
-        // Başlangıçta örnek senkronize söz hazır olsun
-        applyLyricsText(StudioAiEngine.runLocalAi("SOZ_20", "Demo Kayıt", 92, "Cm"))
+        applyLyricsText(StudioAiEngine.runLocalAi("SOZ_20", "Demo Kayıt", 92, "Cm"), persist = false)
     }
 
-    private fun applyLyricsText(raw: String) {
+    private fun setupNotesPanel() {
+        binding.btnRefreshNotes.setOnClickListener { refreshVoiceNotes() }
+    }
+
+    private fun refreshVoiceNotes() {
+        val notes = audioEngine.listVoiceNotes()
+        noteAdapter.submitList(notes, audioEngine.playingNotePath)
+        binding.tvNotesEmpty.visibility = if (notes.isEmpty()) View.VISIBLE else View.GONE
+        binding.tabNotes.text = "Notlar (${notes.size})"
+    }
+
+    private fun applyLyricsText(raw: String, persist: Boolean) {
+        currentLyricsRaw = raw
         val dur = audioEngine.durationMs().toLong().coerceAtLeast(30_000L)
         currentLyrics = KaraokeEngine.parseLyrics(raw, dur)
         lyricAdapter.submitList(currentLyrics)
@@ -418,16 +513,58 @@ class MainActivity : AppCompatActivity() {
             binding.tvKaraokeActiveLine.text = currentLyrics.first().text
             binding.tvKaraokeNextLine.text = currentLyrics.getOrNull(1)?.text.orEmpty()
         }
+        if (persist) persistCurrentTrackMetadata()
+    }
+
+    private fun persistCurrentTrackMetadata() {
+        val track = allTracks.getOrNull(currentTrackIndex) ?: return
+        TrackStore.saveMetadata(
+            prefs,
+            track.id,
+            TrackMetadata(currentBpm, currentKey, currentLyricsRaw, currentPins.toList())
+        )
     }
 
     private fun updatePinsUi() {
-        binding.tvPinBadge.text = "★ ${currentPins.size}"
-        binding.tvPinsBar.text = if (currentPins.isEmpty()) {
-            "İğneler: Henüz eklenmedi"
-        } else {
-            "İğneler: " + currentPins.joinToString("  •  ") {
-                "${it.label} (${KaraokeEngine.formatTime(it.timeMs)})"
+        binding.tvPinBadge.text = "${currentPins.size} İğne"
+        binding.pinsChipContainer.removeAllViews()
+
+        val dur = audioEngine.durationMs().coerceAtLeast(1).toFloat()
+        val fracs = FloatArray(currentPins.size) { i -> (currentPins[i].timeMs / dur).coerceIn(0f, 1f) }
+        binding.waveformView.setPinFractions(fracs)
+
+        if (currentPins.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "İğne eklemek için '+ İğne' düğmesine bas (uzun basınca silinir)"
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_muted))
+                textSize = 11f
             }
+            binding.pinsChipContainer.addView(emptyTv)
+            return
+        }
+
+        for (i in currentPins.indices) {
+            val pin = currentPins[i]
+            val chip = TextView(this).apply {
+                text = "${pin.label} (${KaraokeEngine.formatTime(pin.timeMs)})"
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_amber))
+                textSize = 11f
+                setBackgroundResource(R.drawable.bg_pill_amber)
+                setPadding(dpToPx(8), dpToPx(4), dpToPx(8), dpToPx(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dpToPx(6) }
+                setOnClickListener { audioEngine.seekTo(pin.timeMs.toInt()) }
+                setOnLongClickListener {
+                    currentPins.removeAt(i)
+                    persistCurrentTrackMetadata()
+                    updatePinsUi()
+                    Toast.makeText(this@MainActivity, "İğne silindi", Toast.LENGTH_SHORT).show()
+                    true
+                }
+            }
+            binding.pinsChipContainer.addView(chip)
         }
     }
 
@@ -436,21 +573,48 @@ class MainActivity : AppCompatActivity() {
         currentTrackIndex = index
         binding.tvTrackTitle.text = track.title
         binding.tvTrackArtist.text = track.artist
-        binding.pillBpm.text = "${track.bpm} BPM"
-        binding.pillKey.text = "${track.musicalKey} Ton"
-        binding.waveformView.generateSeededWaveform(track.id)
 
-        val art = audioEngine.loadSafeAlbumArt(track.uri)
-        if (art != null) {
-            binding.ivAlbumArt.setImageBitmap(art)
-        } else {
-            binding.ivAlbumArt.setImageDrawable(null)
+        // Parça bazlı kayıtlı metadata + kardeş .lrc dosyasını yükle
+        val saved = TrackStore.loadMetadata(prefs, track.id)
+        currentBpm = saved.bpm
+        currentKey = saved.musicalKey
+        currentPins.clear()
+        currentPins.addAll(saved.pins)
+        binding.pillBpm.text = "$currentBpm BPM"
+        binding.pillKey.text = "$currentKey Ton"
+
+        val autoLrc = if (saved.lyricsRaw.isNotBlank()) saved.lyricsRaw
+        else TrackStore.tryReadSiblingLrc(track.filePath).orEmpty()
+        if (autoLrc.isNotBlank()) {
+            applyLyricsText(autoLrc, persist = false)
         }
 
-        audioEngine.playTrack(track) { durMs ->
+        // Gerçek ses dalgası (önbellek varsa anında, yoksa arka planda MediaExtractor ile çıkar)
+        val cachedWave = TrackStore.loadCachedWaveform(prefs, track.id)
+        if (cachedWave != null) {
+            binding.waveformView.setRealWaveform(cachedWave)
+        } else {
+            binding.waveformView.generateSeededWaveform(track.id)
+            uiScope.launch {
+                val realPeaks = WaveformExtractor.extractRealPeaks(this@MainActivity, track.uri)
+                if (realPeaks != null) {
+                    TrackStore.saveCachedWaveform(prefs, track.id, realPeaks)
+                    if (allTracks.getOrNull(currentTrackIndex)?.id == track.id) {
+                        binding.waveformView.setRealWaveform(realPeaks)
+                    }
+                }
+            }
+        }
+
+        val art = audioEngine.loadSafeAlbumArt(track.uri)
+        if (art != null) binding.ivAlbumArt.setImageBitmap(art)
+        else binding.ivAlbumArt.setImageDrawable(null)
+
+        audioEngine.playTrack(track, currentKey) { durMs ->
             binding.tvTimeTotal.text = KaraokeEngine.formatTime(durMs.toLong())
-            binding.btnPlayPause.text = "⏸"
+            binding.btnPlayPause.setImageResource(R.drawable.ic_pause)
             buildEqBandSliders()
+            updatePinsUi()
         }
 
         val svc = Intent(this, AudioPlaybackService::class.java).apply {
@@ -480,12 +644,17 @@ class MainActivity : AppCompatActivity() {
             binding.tvTimeTotal.text = KaraokeEngine.formatTime(dur.toLong())
             binding.waveformView.setProgress(pos.toFloat() / dur.toFloat())
 
+            val (rmsL, rmsR) = audioEngine.getLiveVuLevels()
+            binding.vuMeterView.updateLevels(rmsL, rmsR)
+
             val activeIdx = KaraokeEngine.findActiveLineIndex(currentLyrics, pos.toLong())
             if (activeIdx in currentLyrics.indices) {
                 lyricAdapter.setActiveIndex(activeIdx)
                 binding.tvKaraokeActiveLine.text = currentLyrics[activeIdx].text
                 binding.tvKaraokeNextLine.text = currentLyrics.getOrNull(activeIdx + 1)?.text.orEmpty()
             }
+        } else {
+            binding.vuMeterView.updateLevels(0f, 0f)
         }
     }
 
@@ -513,13 +682,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun scanDeviceAudio() {
         allTracks.clear()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DURATION
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATA
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
@@ -536,15 +707,18 @@ class MainActivity : AppCompatActivity() {
                 val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val title = cursor.getString(titleCol) ?: "Bilinmeyen Parça"
                     val artist = cursor.getString(artistCol) ?: "Bilinmeyen Sanatçı"
                     val dur = cursor.getLong(durCol)
-                    if (dur < 5_000L) continue
-                    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                    allTracks.add(Track(id, title, artist, dur, uri))
+                    val path = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    if (dur >= 5_000L) {
+                        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                        allTracks.add(Track(id, title, artist, dur, uri, path))
+                    }
                 }
             }
         }

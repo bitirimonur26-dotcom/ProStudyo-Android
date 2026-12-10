@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -12,11 +13,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * SM-T113 Mali-400 GPU için sıfır tahsisli (zero-allocation onDraw) yüksek kontrastlı
- * stüdyo ses dalgası ve dB ızgara görünümü.
- * Karaoke kapalıyken 82dp genişleyip dB çizgilerini gösterir, açıkken 34dp'ye daralır.
- */
 class WaveformView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -25,6 +21,7 @@ class WaveformView @JvmOverloads constructor(
 
     private val barCount = 76
     private val amplitudes = FloatArray(barCount) { 0.25f }
+    private var pinFractions: FloatArray = FloatArray(0)
 
     private var progress: Float = 0f
     private var loopStartFraction: Float? = null
@@ -52,13 +49,30 @@ class WaveformView @JvmOverloads constructor(
     private val loopPaint = Paint().apply {
         color = Color.parseColor("#33FFB300")
     }
+    private val pinLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFB300")
+        strokeWidth = 2f
+    }
+    private val pinDiamondPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFB300")
+        style = Paint.Style.FILL
+    }
+    private val diamondPath = Path()
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#7A8399")
-        textSize = 16f
+        textSize = 15f
     }
 
     init {
         generateSeededWaveform(101L)
+    }
+
+    fun setRealWaveform(peaks: FloatArray) {
+        val count = min(barCount, peaks.size)
+        for (i in 0 until count) {
+            amplitudes[i] = peaks[i].coerceIn(0.14f, 1.0f)
+        }
+        invalidate()
     }
 
     fun generateSeededWaveform(seed: Long) {
@@ -72,6 +86,11 @@ class WaveformView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun getCurrentAmplitude(): Float {
+        val idx = (progress * (barCount - 1)).toInt().coerceIn(0, barCount - 1)
+        return amplitudes[idx]
+    }
+
     fun setProgress(fraction: Float) {
         progress = fraction.coerceIn(0f, 1f)
         invalidate()
@@ -80,6 +99,11 @@ class WaveformView @JvmOverloads constructor(
     fun setAbLoop(startFraction: Float?, endFraction: Float?) {
         loopStartFraction = startFraction?.coerceIn(0f, 1f)
         loopEndFraction = endFraction?.coerceIn(0f, 1f)
+        invalidate()
+    }
+
+    fun setPinFractions(fractions: FloatArray) {
+        pinFractions = fractions
         invalidate()
     }
 
@@ -98,7 +122,6 @@ class WaveformView @JvmOverloads constructor(
         val drawWidth = max(10f, w - leftMargin - 6f)
         val centerY = h * 0.5f
 
-        // Stüdyo dB kılavuz çizgileri (sadece genişletilmiş modda)
         if (showDbGrid && h >= 56f) {
             val levels = arrayOf("0 dB" to 0.14f, "-12" to 0.50f, "-36" to 0.86f)
             for ((label, frac) in levels) {
@@ -108,7 +131,6 @@ class WaveformView @JvmOverloads constructor(
             }
         }
 
-        // A-B Loop vurgusu
         val ls = loopStartFraction
         val le = loopEndFraction
         if (ls != null && le != null && le > ls) {
@@ -122,7 +144,7 @@ class WaveformView @JvmOverloads constructor(
         playedPaint.strokeWidth = strokeW
         unplayedPaint.strokeWidth = strokeW
 
-        val maxBarHalf = (h * 0.44f)
+        val maxBarHalf = (h * 0.42f)
         val playedIndex = (progress * barCount).toInt()
 
         for (i in 0 until barCount) {
@@ -132,7 +154,19 @@ class WaveformView @JvmOverloads constructor(
             canvas.drawLine(cx, centerY - halfH, cx, centerY + halfH, paint)
         }
 
-        // Kırmızı oynatma imleci
+        // Amber dikey iğne (Pin) işaretçileri + üst elmas nokta
+        for (pf in pinFractions) {
+            val px = leftMargin + drawWidth * pf.coerceIn(0f, 1f)
+            canvas.drawLine(px, 8f, px, h - 2f, pinLinePaint)
+            diamondPath.reset()
+            diamondPath.moveTo(px, 1f)
+            diamondPath.lineTo(px + 5f, 6f)
+            diamondPath.lineTo(px, 11f)
+            diamondPath.lineTo(px - 5f, 6f)
+            diamondPath.close()
+            canvas.drawPath(diamondPath, pinDiamondPaint)
+        }
+
         val cursorX = leftMargin + drawWidth * progress
         canvas.drawLine(cursorX, 2f, cursorX, h - 2f, cursorPaint)
     }

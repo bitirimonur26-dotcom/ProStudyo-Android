@@ -1,6 +1,7 @@
 package com.muphem.prostudyo.model
 
 import android.net.Uri
+import java.io.File
 
 data class Track(
     val id: Long,
@@ -8,6 +9,7 @@ data class Track(
     val artist: String,
     val durationMs: Long,
     val uri: Uri,
+    val filePath: String? = null,
     val bpm: Int = 92,
     val musicalKey: String = "Cm"
 )
@@ -20,6 +22,19 @@ data class LyricLine(
 data class TrackPin(
     val timeMs: Long,
     val label: String
+)
+
+data class TrackMetadata(
+    val bpm: Int = 92,
+    val musicalKey: String = "Cm",
+    val lyricsRaw: String = "",
+    val pins: List<TrackPin> = emptyList()
+)
+
+data class VoiceNoteItem(
+    val file: File,
+    val displayName: String,
+    val sizeKb: Long
 )
 
 data class VocalDspState(

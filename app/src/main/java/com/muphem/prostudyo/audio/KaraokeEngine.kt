@@ -3,18 +3,17 @@ package com.muphem.prostudyo.audio
 import com.muphem.prostudyo.model.LyricLine
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
- * Senkronize LRC Karaoke motoru + 32-bit ARM dostu Mid-Side Vokal Bastırma DSP çekirdeği.
+ * Senkronize LRC Karaoke motoru, Tap Tempo, Yarım-Ton Pitch hesaplayıcı ve
+ * 32-bit ARM dostu Mid-Side Vokal Bastırma DSP çekirdeği.
  */
 object KaraokeEngine {
 
     private val lrcRegex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)""")
 
-    /**
-     * LRC formatındaki zaman damgalı sözleri ayrıştırır.
-     * Zaman damgası olmayan düz metin gelirse parça süresine göre otomatik eşit aralıkla senkronlar.
-     */
     fun parseLyrics(rawText: String, trackDurationMs: Long = 180_000L): List<LyricLine> {
         val cleaned = rawText.trim()
         if (cleaned.isEmpty()) return emptyList()
@@ -22,9 +21,9 @@ object KaraokeEngine {
         val timed = mutableListOf<LyricLine>()
         val plainLines = mutableListOf<String>()
 
-        cleaned.lines().forEach { line ->
+        for (line in cleaned.lines()) {
             val trimmed = line.trim()
-            if (trimmed.isEmpty()) return@forEach
+            if (trimmed.isEmpty()) continue
             val match = lrcRegex.find(trimmed)
             if (match != null) {
                 val minVal = match.groupValues[1].toLongOrNull() ?: 0L
@@ -49,7 +48,6 @@ object KaraokeEngine {
             return timed.sortedBy { it.timeMs }
         }
 
-        // Düz metin için otomatik eşit zamanlı karaoke dağılımı
         if (plainLines.isEmpty()) return emptyList()
         val safeDuration = max(trackDurationMs, plainLines.size * 3_000L)
         val step = safeDuration / plainLines.size
@@ -58,9 +56,6 @@ object KaraokeEngine {
         }
     }
 
-    /**
-     * 50 ms döngüde sıfır tahsisli ikili arama (binary search) ile aktif satır indeksini döner.
-     */
     fun findActiveLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
         if (lines.isEmpty()) return -1
         if (positionMs < lines.first().timeMs) return 0
@@ -81,16 +76,35 @@ object KaraokeEngine {
     }
 
     /**
-     * Stereo 16-bit PCM tamponu üzerinde Mid-Side (L - R) merkez vokal bastırma + alt bas koruma.
-     * strength: 0.0f (kapalı) .. 1.0f (tam vokal bastırma)
+     * Yarım ton (-4..+4) değerini MediaPlayer.playbackParams pitch çarpanına dönüştürür.
      */
+    fun semitonesToPitchFactor(semitones: Int): Float {
+        val clamped = semitones.coerceIn(-6, 6)
+        return 2.0.pow(clamped / 12.0).toFloat()
+    }
+
+    /**
+     * Dokunma zaman damgalarından (ms) ortalama Tap Tempo BPM hesaplar.
+     */
+    fun calculateTapTempo(timestampsMs: List<Long>): Int? {
+        if (timestampsMs.size < 2) return null
+        val intervals = mutableListOf<Long>()
+        for (i in 1 until timestampsMs.size) {
+            val diff = timestampsMs[i] - timestampsMs[i - 1]
+            if (diff in 250L..1500L) intervals.add(diff)
+        }
+        if (intervals.isEmpty()) return null
+        val avgMs = intervals.average()
+        return (60_000.0 / avgMs).roundToInt().coerceIn(50, 220)
+    }
+
     fun suppressVocalPcm16(stereoPcm: ShortArray, strength: Float): ShortArray {
         val s = min(1f, max(0f, strength))
         if (s <= 0.01f || stereoPcm.size < 2) return stereoPcm.copyOf()
 
         val out = ShortArray(stereoPcm.size)
         var lowPassState = 0f
-        val alpha = 0.08f // ~180 Hz altı bas/kick koruma filtresi
+        val alpha = 0.08f
 
         var i = 0
         while (i + 1 < stereoPcm.size) {
@@ -100,7 +114,6 @@ object KaraokeEngine {
             val mid = (left + right) * 0.5f
             val side = (left - right) * 0.5f
 
-            // Alt frekans bası koru, orta vokal bandını bastır
             lowPassState += alpha * (mid - lowPassState)
             val preservedMid = lowPassState + (mid - lowPassState) * (1f - s)
 

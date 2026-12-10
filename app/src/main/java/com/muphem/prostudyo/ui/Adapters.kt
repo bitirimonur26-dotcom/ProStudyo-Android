@@ -8,8 +8,10 @@ import com.muphem.prostudyo.R
 import com.muphem.prostudyo.audio.KaraokeEngine
 import com.muphem.prostudyo.databinding.ItemLyricLineBinding
 import com.muphem.prostudyo.databinding.ItemTrackBinding
+import com.muphem.prostudyo.databinding.ItemVoiceNoteBinding
 import com.muphem.prostudyo.model.LyricLine
 import com.muphem.prostudyo.model.Track
+import com.muphem.prostudyo.model.VoiceNoteItem
 
 class TrackAdapter(
     private val onClick: (Track) -> Unit
@@ -37,7 +39,6 @@ class TrackAdapter(
     }
 
     override fun getItemCount(): Int = items.size
-
     class VH(val binding: ItemTrackBinding) : RecyclerView.ViewHolder(binding.root)
 }
 
@@ -85,6 +86,39 @@ class LyricAdapter(
     }
 
     override fun getItemCount(): Int = items.size
-
     class VH(val binding: ItemLyricLineBinding) : RecyclerView.ViewHolder(binding.root)
+}
+
+class VoiceNoteAdapter(
+    private val onPlayToggle: (VoiceNoteItem) -> Unit,
+    private val onDelete: (VoiceNoteItem) -> Unit
+) : RecyclerView.Adapter<VoiceNoteAdapter.VH>() {
+
+    private val items = mutableListOf<VoiceNoteItem>()
+    private var playingPath: String? = null
+
+    fun submitList(newItems: List<VoiceNoteItem>, currentPlayingPath: String?) {
+        items.clear()
+        items.addAll(newItems)
+        playingPath = currentPlayingPath
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val binding = ItemVoiceNoteBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(binding)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        val isPlaying = item.file.absolutePath == playingPath
+        holder.binding.tvNoteName.text = item.displayName
+        holder.binding.tvNoteMeta.text = "${item.sizeKb} KB • M4A Sesli Not"
+        holder.binding.btnNotePlay.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        holder.binding.btnNotePlay.setOnClickListener { onPlayToggle(item) }
+        holder.binding.btnNoteDelete.setOnClickListener { onDelete(item) }
+    }
+
+    override fun getItemCount(): Int = items.size
+    class VH(val binding: ItemVoiceNoteBinding) : RecyclerView.ViewHolder(binding.root)
 }

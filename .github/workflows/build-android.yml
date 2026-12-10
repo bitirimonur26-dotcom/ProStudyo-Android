@@ -1,4 +1,4 @@
-name: Build ProStudyo Android APK (SM-T113)
+name: Build ProStudyo Android v2.5-PCM APK (SM-T113)
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
       - name: Birim Testlerini Çalıştır
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: SM-T113 Uyumlu APK Derle
+      - name: SM-T113 Uyumlu v2.5-PCM APK Derle
         run: gradle assembleDebug --stacktrace
 
       - name: APK Dosyasını Paketle ve Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: ProStudyo-SM-T113-APK
+          name: ProStudyo-SM-T113-v2.5-PCM-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30

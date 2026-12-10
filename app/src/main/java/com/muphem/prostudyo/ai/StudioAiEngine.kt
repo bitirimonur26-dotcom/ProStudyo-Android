@@ -1,4 +1,4 @@
-﻿package com.muphem.prostudyo.ai
+package com.muphem.prostudyo.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -11,10 +11,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/**
- * Bulut AI (Gemini 3.5 Flash Lite + otomatik yedek model + ağ yeniden denemesi)
- * ve %100 çevrimdışı Yerel AI motoru.
- */
 object StudioAiEngine {
 
     val fallbackModels = listOf(
@@ -41,7 +37,9 @@ object StudioAiEngine {
 
         val modelsToTry = buildList {
             add(preferredModel)
-            fallbackModels.forEach { if (it != preferredModel) add(it) }
+            for (m in fallbackModels) {
+                if (m != preferredModel) add(m)
+            }
         }
 
         var lastError: Throwable = IllegalStateException("Bulut AI yanıt vermedi")
@@ -50,6 +48,7 @@ object StudioAiEngine {
             val payload = buildGeminiPayload(prompt)
 
             for (attempt in 1..2) {
+                var switchModel = false
                 try {
                     val req = Request.Builder()
                         .url(url)
@@ -58,7 +57,7 @@ object StudioAiEngine {
                         .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
 
-                    var switchModel = false; client.newCall(req).execute().use { resp ->
+                    client.newCall(req).execute().use { resp ->
                         val bodyStr = resp.body?.string().orEmpty()
                         if (resp.isSuccessful) {
                             val text = extractGeminiText(bodyStr)
@@ -69,12 +68,14 @@ object StudioAiEngine {
                         if (resp.code == 404 || resp.code == 400) {
                             lastError = IllegalStateException("Model $model uyumlu değil (${resp.code})")
                             switchModel = true
+                        } else {
+                            lastError = IllegalStateException("HTTP ${resp.code}")
                         }
-                        lastError = IllegalStateException("HTTP ${resp.code}")
                     }
-                if (switchModel) break; } catch (e: Exception) {
+                } catch (e: Exception) {
                     lastError = e
                 }
+                if (switchModel) break
                 delay(600L * attempt)
             }
         }
@@ -99,9 +100,6 @@ object StudioAiEngine {
         }.getOrDefault("")
     }
 
-    /**
-     * İnternet ve API anahtarı olmadan çalışan Yerel AI üreticileri.
-     */
     fun runLocalAi(mode: String, trackTitle: String, bpm: Int, key: String): String {
         val safeTitle = trackTitle.ifBlank { "Gece Kaydı" }
         return when (mode) {
@@ -125,7 +123,7 @@ object StudioAiEngine {
 
             "STIL" -> "Turkish Melancholic Cloud Rap, Underground Boom-Bap, $bpm BPM, Key $key, crisp Turkish vocal diction, warm analog sub-bass, dusty vinyl drums, subtle dark pad, studio mix clarity."
 
-            else -> "Duygusal Kimlik ($safeTitle): Karanlık atmosferik melankoli • $bpm BPM orta-ağır yürüyüş • $key minör gerilim • Önerilen EQ: Rap + hafif 35% Oda Yankısı."
+            else -> "Duygusal Kimlik ($safeTitle): Karanlık atmosferik melankoli • $bpm BPM orta-ağır yürüyüş • $key minör gerilim • Önerilen EQ: Rap + %35 Oda Yankısı."
         }
     }
 }

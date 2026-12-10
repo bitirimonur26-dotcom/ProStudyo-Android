@@ -12,10 +12,6 @@ import androidx.core.app.NotificationCompat
 import com.muphem.prostudyo.MainActivity
 import com.muphem.prostudyo.R
 
-/**
- * Android 8.1.0 (API 27) uyumlu ön plan ses oynatma servisi.
- * Google Play Services gerektirmez.
- */
 class AudioPlaybackService : Service() {
 
     companion object {
